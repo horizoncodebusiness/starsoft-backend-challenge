@@ -2,32 +2,34 @@
 
 ## Índice
 
-- [Visão Geral](#visão-geral) ⭐
+- [Visão Geral](#visao-geral) ⭐
 - [Como Rodar](#como-rodar) ⭐
 - [Tecnologias Escolhidas](#tecnologias-escolhidas)
 - [Arquitetura](#arquitetura)
-- [Estratégias Implementadas](#estratégias-implementadas)
-- [Endpoints da API](#endpoints-da-api) 
-- [Decisões Técnicas Detalhadas](#decisões-técnicas-detalhadas) ⭐
-- [Scripts de Teste de Concorrência](#scripts-de-teste-de-concorrência) ⭐
-- [Testes unitários](#testes-unitários)
+- [Estratégias Implementadas](#estrategias-implementadas)
+- [Endpoints da API](#endpoints-da-api) ⭐
+- [Decisões Técnicas Detalhadas](#decisoes-tecnicas-detalhadas) ⭐
+- [Scripts de Teste de Concorrência](#scripts-de-teste-de-concorrencia) ⭐
+- [Testes unitários](#testes-unitarios)
 - [Fluxo Completo de Teste](#fluxo-completo-de-teste)
-- [Limitações Conhecidas](#limitações-conhecidas)
+- [Limitações Conhecidas](#limitacoes-conhecidas)
 - [Melhorias](#melhorias)
-- [Cenário de Alta Escala: Fila como Camada de Proteção](#cenário-de-alta-escala-fila-como-camada-de-proteção) ⭐
+- [Cenário de Alta Escala: Fila como Camada de Proteção](#cenario-de-alta-escala) ⭐
 - [Estrutura do Projeto](#estrutura-do-projeto)
-- [Documentação Adicional](#documentação-adicional)
+- [Documentação Adicional](#documentacao-adicional)
 
 <small>**⭐ Tópicos principais.**</small>
 
 ---
 
+<a id="visao-geral"></a>
 ## Visão Geral
 
 API REST para venda de ingressos de cinema, **preparada para múltiplos backends atrás de balanceadores de carga**. No projeto, isso é simulado com 3 instâncias rodando em portas diferentes — sem Nginx ou infra extra — para facilitar o setup e validar que os locks distribuídos (Redis) funcionam entre instâncias.
 
 **Simples e robusto**: reserva de assentos com proteção contra concorrência (Redis + PostgreSQL + constraint UNIQUE), mensageria Kafka com retry e DLQ, idempotência, e testes de concorrência incluindo cenário multi-instância.
 
+<a id="como-rodar"></a>
 ## Como Rodar
 
 ### Pré-requisitos
@@ -141,6 +143,7 @@ As principais variáveis estão em `.env.example`. Destacam-se para concorrênci
 - `RESERVATION_LOCK_MAX_RETRIES` (default: 5) – número de tentativas para adquirir o lock
 - `THROTTLE_TTL` e `THROTTLE_LIMIT` – rate limiting por IP
 
+<a id="tecnologias-escolhidas"></a>
 ## 📚 Tecnologias Escolhidas
 
 - **PostgreSQL** – Transações ACID e advisory locks (`pg_advisory_xact_lock`) para serializar reservas; `SELECT FOR UPDATE` e constraint UNIQUE garantem que nenhum assento seja vendido duas vezes.
@@ -149,6 +152,7 @@ As principais variáveis estão em `.env.example`. Destacam-se para concorrênci
 - **NestJS** – Estrutura modular (controllers, services, repositories), injeção de dependência, integração com TypeORM, cron e rate limit.
 - **Docker & Docker Compose** – Ambiente completo (PostgreSQL, Redis, Kafka, app) com um comando (`./scripts/start.sh`).
 
+<a id="arquitetura"></a>
 ## 🏗️ Arquitetura
 
 ### Visão geral (single instance)
@@ -249,6 +253,7 @@ O cliente envia um **POST** com sessão, usuário, assentos desejados e o header
 - **Cron Job**: Processa reservas expiradas a cada 1 segundo
 - **Consumidores**: Processam eventos de forma assíncrona
 
+<a id="estrategias-implementadas"></a>
 ## 🛡️ Estratégias Implementadas
 
 ### 1. Como Resolvi Race Conditions?
@@ -387,6 +392,7 @@ const existingReservations = await queryRunner.manager.query(
   - `reservation-expired`: Quando reserva expira
   - `seat-released`: Para cada assento liberado
 
+<a id="endpoints-da-api"></a>
 ## 📋 Endpoints da API
 
 ### Usuários (`/api/users`)
@@ -480,6 +486,7 @@ curl -X POST http://localhost:3000/api/payments/confirm \
   -d '{"reservationId": "uuid-da-reserva"}'
 ```
 
+<a id="decisoes-tecnicas-detalhadas"></a>
 ## 🔧 Decisões Técnicas Detalhadas
 
 ### 1. IDs Duplos (UUID + Sequencial)
@@ -536,6 +543,7 @@ curl -X POST http://localhost:3000/api/payments/confirm \
 - Processamento periódico garante que reservas expiram mesmo se eventos falharem
 - Intervalo de 1 segundo balanceia precisão e carga do sistema
 
+<a id="scripts-de-teste-de-concorrencia"></a>
 ## 🧪 Scripts de Teste de Concorrência
 
 O projeto inclui três scripts para verificar o comportamento sob concorrência:
@@ -592,6 +600,7 @@ O script `test/concurrency-test-multi-instance.sh` valida o lock distribuído (R
 
 A saída indica qual backend atendeu cada requisição (`backend:3001`, `backend:3002`, `backend:3003`). O teste passa se apenas 1 reserva for criada.
 
+<a id="testes-unitarios"></a>
 ## Testes unitários
 
 ```bash
@@ -611,6 +620,7 @@ Testes relevantes ao núcleo do sistema (reservas, concorrência, pagamento):
 
 O restante (users, sessions, controllers de listagem, etc.) cobre CRUD e propagação de erros; as dependências externas são mockadas.
 
+<a id="fluxo-completo-de-teste"></a>
 ## 📊 Fluxo Completo de Teste
 
 ### 1. Criar Sessão
@@ -690,17 +700,20 @@ curl -X POST http://localhost:3000/api/payments/confirm \
   -d "{\"reservationId\": \"$RESERVATION_ID\"}"
 ```
 
+<a id="limitacoes-conhecidas"></a>
 ## ⚠️ Limitações Conhecidas
 
 - **Testes de Integração/Concorrência**: Existe apenas o script manual `test/concurrency-test.sh`; testes e2e automatizados (Jest) não estão configurados.
 - **Processamento em Batch**: Mensagens Kafka são processadas uma a uma, não em lotes.
 - **Cache de disponibilidade**: TTL de 1 s; em picos pode haver janela curta em que o cache não reflete a última reserva/liberação.
 
+<a id="melhorias"></a>
 ## 🚀 Melhorias
 
 - **Idempotência em confirmar pagamento**: Chave de idempotência no payload ou header para evitar venda duplicada em retry.
 - **Uso de `id_sequencial` como FK e UUID como id público**: O `id_sequencial` foi acrescentado depois; hoje as FKs e joins usam UUID (`id`). Uma melhoria seria usar o sequencial como chave interna (FKs, `ORDER BY`, índices), com ganho em desempenho de joins e ordenação (bigint 8 bytes, índice mais denso), e manter o UUID apenas como identificador público na API (exposto nas URLs/respostas), sem uso em relações no banco.
 
+<a id="cenario-de-alta-escala"></a>
 ## 📈 Cenário de Alta Escala: Fila como Camada de Proteção
 
 A aplicação atual garante **concorrência correta**: com Redis + PostgreSQL + locks, apenas uma reserva é criada quando múltiplos usuários disputam o mesmo assento. Porém, esse modelo teria **dificuldade para escalar** em cenários de milhões de requisições.
@@ -716,6 +729,7 @@ Uma solução mais complexa, porém **mais escalável**, seria colocar uma **fil
 
 Assim, milhões de requisições são **absorvidas pela fila**; o banco recebe apenas o fluxo que consegue processar. A fila atua como amortecedor e protege a camada crítica. Esse padrão é usado em sistemas reais de venda de ingressos e eventos de alta demanda.
 
+<a id="estrutura-do-projeto"></a>
 ## 📁 Estrutura do Projeto
 
 ```
@@ -737,6 +751,7 @@ src/
 └── logger/          # Configuração de logging estruturado
 ```
 
+<a id="documentacao-adicional"></a>
 ## 📝 Documentação Adicional
 
 - **Swagger UI**: Acesse `http://localhost:3000/api-docs` 
